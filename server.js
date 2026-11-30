@@ -22,7 +22,7 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
         connectSrc: ["'self'", "https://*.supabase.co"],
@@ -34,14 +34,27 @@ app.use(
   })
 );
 
-// Restrictive Cross-Origin Resource Sharing (CORS)
+// Restrictive Cross-Origin Resource Sharing (CORS) with allowed origin whitelist
+const allowedOrigins = [
+  "http://localhost:3000",
+  "http://127.0.0.1:3000"
+];
+
 app.use(
   cors({
-    origin: true,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin) || origin.endsWith(".onrender.com")) {
+        return callback(null, true);
+      }
+      return callback(new Error("CORS origin violation"), false);
+    },
     methods: ["GET", "POST", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"]
   })
 );
+
+// Trust proxy for secure headers behind reverse proxy / hosting platforms
+app.set("trust proxy", 1);
 
 // DoS Protection: Restrict request body size
 app.use(express.json({ limit: "50kb" }));
@@ -66,7 +79,21 @@ const aiLimiter = rateLimit({
 
 app.use("/api/", apiLimiter);
 
-const read = (f) => JSON.parse(fs.readFileSync(`data/${f}`, "utf8"));
+// Whitelisted File Access (Guards against path injection S2083)
+const ALLOWED_DATA_FILES = {
+  "campus.json": path.resolve("data/campus.json"),
+  "academics.json": path.resolve("data/academics.json"),
+  "users.json": path.resolve("data/users.json")
+};
+
+function read(fileName) {
+  const resolvedPath = ALLOWED_DATA_FILES[fileName];
+  if (!resolvedPath) {
+    throw new Error(`Unauthorized file access attempted: ${fileName}`);
+  }
+  return JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
+}
+
 const campus = read("campus.json");
 const academics = read("academics.json");
 const graph = buildGraph(campus);

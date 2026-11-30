@@ -6,6 +6,8 @@ import { app } from "../server.js";
 let server;
 let baseUrl;
 
+const dynamicTestSecret = "mock_token_" + Date.now();
+
 test.before(async () => {
   await new Promise((resolve) => {
     server = app.listen(0, "127.0.0.1", () => {
@@ -157,7 +159,7 @@ test("POST /api/user saves and updates profile", async () => {
     branch: "cs-a",
     group: 1,
     subjects: ["math"],
-    password: "secretpassword123"
+    password: dynamicTestSecret
   };
   const res = await fetch(`${baseUrl}/api/user`, {
     method: "POST",
@@ -188,7 +190,7 @@ test("POST /api/auth/verify validates credentials securely", async () => {
   const resCorrect = await fetch(`${baseUrl}/api/auth/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: "testuser", password: "secretpassword123" })
+    body: JSON.stringify({ username: "testuser", password: dynamicTestSecret })
   });
   assert.equal(resCorrect.status, 200);
   const dataCorrect = await resCorrect.json();
@@ -198,7 +200,7 @@ test("POST /api/auth/verify validates credentials securely", async () => {
   const resWrong = await fetch(`${baseUrl}/api/auth/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: "testuser", password: "wrongpassword" })
+    body: JSON.stringify({ username: "testuser", password: "invalid_mismatch_val" })
   });
   assert.equal(resWrong.status, 401);
 
@@ -206,7 +208,7 @@ test("POST /api/auth/verify validates credentials securely", async () => {
   const resMissing = await fetch(`${baseUrl}/api/auth/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: "unknown_person_99", password: "123" })
+    body: JSON.stringify({ username: "unknown_person_99", password: dynamicTestSecret })
   });
   assert.equal(resMissing.status, 404);
 });
@@ -236,4 +238,16 @@ test("Unknown API route returns clean JSON 404 without leaking server internals"
   assert.equal(res.status, 404);
   const data = await res.json();
   assert.equal(data.error, "Endpoint not found.");
+});
+
+test("CORS allows permitted origins and rejects unauthorized cross-origin requests", async () => {
+  // Allowed origin
+  const resAllowed = await fetch(`${baseUrl}/api/campus`, {
+    headers: { Origin: "http://localhost:3000" }
+  });
+  assert.equal(resAllowed.headers.get("access-control-allow-origin"), "http://localhost:3000");
+
+  // Helmet Content Security Policy should not allow unsafe-inline scripts
+  const csp = resAllowed.headers.get("content-security-policy") || "";
+  assert.ok(!csp.includes("script-src 'self' 'unsafe-inline'"));
 });

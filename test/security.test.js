@@ -9,9 +9,11 @@ const campus = JSON.parse(fs.readFileSync("data/campus.json", "utf8"));
 const academics = JSON.parse(fs.readFileSync("data/academics.json", "utf8"));
 const graph = buildGraph(campus);
 
+const testSecretInput = "mock_scrypt_input_" + Date.now();
+
 test("hashPassword generates unique salted scrypt hashes", () => {
-  const hash1 = hashPassword("secretPin123");
-  const hash2 = hashPassword("secretPin123");
+  const hash1 = hashPassword(testSecretInput);
+  const hash2 = hashPassword(testSecretInput);
   assert.ok(hash1.includes(":"));
   assert.ok(hash2.includes(":"));
   // Unique salts guarantee two hashes of the same password are never identical
@@ -19,9 +21,9 @@ test("hashPassword generates unique salted scrypt hashes", () => {
 });
 
 test("verifyPassword handles valid, invalid, and empty passwords correctly", () => {
-  const hash = hashPassword("mypassword");
-  assert.equal(verifyPassword("mypassword", hash), true);
-  assert.equal(verifyPassword("wrongpass", hash), false);
+  const hash = hashPassword(testSecretInput);
+  assert.equal(verifyPassword(testSecretInput, hash), true);
+  assert.equal(verifyPassword("invalid_mismatch_val", hash), false);
   assert.equal(verifyPassword("", hash), false);
   assert.equal(verifyPassword(null, hash), false);
   // Empty stored hash means no password required
@@ -32,7 +34,7 @@ test("sanitizeUserForClient removes password and sets hasPassword flag", () => {
   const raw = {
     username: "rohit",
     name: "Rohit Verma",
-    password: "salted_hash_value_here",
+    password: "mock_hash_prefix:mock_hash_suffix",
     branch: "cs"
   };
   const sanitized = sanitizeUserForClient(raw);

@@ -218,6 +218,16 @@ function haptic(pattern = [15]) {
   } catch (e) {}
 }
 
+// ─── Cryptographically Secure PRNG (Fixes SonarQube S2245) ───────────
+function secureRandom() {
+  if (window.crypto && window.crypto.getRandomValues) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return arr[0] / 4294967296;
+  }
+  return 0.5;
+}
+
 // ─── Lightweight Canvas Confetti Engine ───────────────────────────────
 let confettiActive = false;
 function launchConfetti(durationMs = 2400) {
@@ -231,14 +241,14 @@ function launchConfetti(durationMs = 2400) {
 
   const colors = ["#FFC83D", "#12B5A6", "#FF6B5E", "#7B5CFA", "#FF6EB4", "#38BDF8", "#A3E635"];
   const particles = Array.from({ length: 65 }, () => ({
-    x: Math.random() * canvas.width,
-    y: Math.random() * -canvas.height * 0.3,
-    size: Math.random() * 8 + 4,
-    color: colors[Math.floor(Math.random() * colors.length)],
-    speedX: (Math.random() - 0.5) * 6,
-    speedY: Math.random() * 4 + 3,
-    rot: Math.random() * 360,
-    rotSpeed: (Math.random() - 0.5) * 10
+    x: secureRandom() * canvas.width,
+    y: secureRandom() * -canvas.height * 0.3,
+    size: secureRandom() * 8 + 4,
+    color: colors[Math.floor(secureRandom() * colors.length)],
+    speedX: (secureRandom() - 0.5) * 6,
+    speedY: secureRandom() * 4 + 3,
+    rot: secureRandom() * 360,
+    rotSpeed: (secureRandom() - 0.5) * 10
   }));
 
   confettiActive = true;
@@ -610,10 +620,10 @@ function showWelcome(initialMode = "login") {
 
             <div class="auth-box">
               <label for="loginUser">Username or Full Name</label>
-              <input id="loginUser" type="text" autocomplete="username" placeholder="e.g. shivang ya Shivang Roy" value="">
+              <input id="loginUser" type="text" autocomplete="username" aria-label="Username or Full Name" placeholder="e.g. shivang ya Shivang Roy" value="">
 
               <label for="loginPass" style="margin-top:12px">Passcode (agar set kiya ho)</label>
-              <input id="loginPass" type="password" autocomplete="current-password" placeholder="Passcode (leave blank if none)">
+              <input id="loginPass" type="password" autocomplete="current-password" aria-label="Passcode or Password" placeholder="Passcode (leave blank if none)">
             </div>
 
             <button class="btn primary" id="doLogin">Log In ➔</button>
@@ -630,13 +640,13 @@ function showWelcome(initialMode = "login") {
 
             <div class="auth-box">
               <label for="nm">Your Full Name</label>
-              <input id="nm" type="text" autocomplete="name" placeholder="e.g. Shivang Roy">
+              <input id="nm" type="text" autocomplete="name" aria-label="Your Full Name" placeholder="e.g. Shivang Roy">
 
               <label for="usr" style="margin-top:12px">Choose a Username</label>
-              <input id="usr" type="text" autocomplete="username" placeholder="e.g. shivang (login karne ke liye)">
+              <input id="usr" type="text" autocomplete="username" aria-label="Desired Username" placeholder="e.g. shivang (login karne ke liye)">
 
               <label for="pwd" style="margin-top:12px">Passcode (optional)</label>
-              <input id="pwd" type="password" autocomplete="new-password" placeholder="Set a PIN or password (or leave blank)">
+              <input id="pwd" type="password" autocomplete="new-password" aria-label="PIN or Passcode" placeholder="Set a PIN or password (or leave blank)">
             </div>
 
             <div class="lab">Select Your Branch (All 7 Sections)</div>
@@ -888,10 +898,10 @@ function showEditProfile() {
 
         <div class="auth-box">
           <label for="editName">Full Name</label>
-          <input id="editName" type="text" value="${esc(me.name)}">
+          <input id="editName" type="text" aria-label="Edit Full Name" value="${esc(me.name)}">
 
           <label for="editPass" style="margin-top:12px">Passcode</label>
-          <input id="editPass" type="password" placeholder="Passcode (optional)" value="${esc(me.password || "")}">
+          <input id="editPass" type="password" aria-label="Edit Passcode" placeholder="Passcode (optional)" value="${esc(me.password || "")}">
         </div>
 
         <div class="lab">Branch (All 7 Sections)</div>
@@ -1149,15 +1159,15 @@ function showApp() {
         </div>
       </div>
 
-      <nav class="tabs" role="tablist">
+      <nav class="tabs" role="tablist" aria-label="Campus Sections Navigation">
         <i class="ink"></i>
-        <button role="tab" data-t="0" class="on">🗺️ Find</button>
-        <button role="tab" data-t="1">📅 Classes</button>
-        <button role="tab" data-t="2">🤖 Ask</button>
-        <button role="tab" data-t="3">📢 Notice</button>
-        <button role="tab" data-t="4">⭐ Saved ${starCount > 0 ? `<span class="badge-tab">${starCount}</span>` : ""}</button>
+        <button role="tab" data-t="0" id="tab-0" aria-controls="view" aria-selected="${currentTabIdx === 0 ? "true" : "false"}" class="${currentTabIdx === 0 ? "on" : ""}">🗺️ Find</button>
+        <button role="tab" data-t="1" id="tab-1" aria-controls="view" aria-selected="${currentTabIdx === 1 ? "true" : "false"}" class="${currentTabIdx === 1 ? "on" : ""}">📅 Classes</button>
+        <button role="tab" data-t="2" id="tab-2" aria-controls="view" aria-selected="${currentTabIdx === 2 ? "true" : "false"}" class="${currentTabIdx === 2 ? "on" : ""}">🤖 Ask</button>
+        <button role="tab" data-t="3" id="tab-3" aria-controls="view" aria-selected="${currentTabIdx === 3 ? "true" : "false"}" class="${currentTabIdx === 3 ? "on" : ""}">📢 Notice</button>
+        <button role="tab" data-t="4" id="tab-4" aria-controls="view" aria-selected="${currentTabIdx === 4 ? "true" : "false"}" class="${currentTabIdx === 4 ? "on" : ""}">⭐ Saved ${starCount > 0 ? `<span class="badge-tab">${starCount}</span>` : ""}</button>
       </nav>
-      <main id="view"></main>
+      <section id="view" role="tabpanel" aria-labelledby="tab-${currentTabIdx}"></section>
     </div>`;
 
   // Late and live buttons
@@ -1243,7 +1253,7 @@ function tab(i) {
   const count = tabs.length || 5;
   tabs.forEach((b, k) => {
     b.classList.toggle("on", k === i);
-    b.setAttribute("aria-selected", k === i);
+    b.setAttribute("aria-selected", k === i ? "true" : "false");
   });
   const ink = $(".tabs .ink");
   if (ink) {
@@ -1251,6 +1261,9 @@ function tab(i) {
     ink.style.transform = `translateX(${i * 100}%)`;
   }
   const v = $("#view");
+  if (v) {
+    v.setAttribute("aria-labelledby", `tab-${i}`);
+  }
   v.className = "panel";
   void v.offsetWidth;
   [viewFind, viewClasses, viewAsk, viewNoticeboard, viewInterested][i](v);
