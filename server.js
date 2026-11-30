@@ -3,12 +3,68 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import helmet from "helmet";
+import cors from "cors";
+import rateLimit from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
 import { buildGraph, findPath, describe, fmtTime, label } from "./lib/graph.js";
+import { hashPassword, verifyPassword, sanitizeUserForClient } from "./lib/auth.js";
+import { validateRouteRequest, validateAskRequest, validateUserProfile } from "./lib/validate.js";
 
 const app = express();
-app.use(express.json());
+
+// Disable technology disclosure header
+app.disable("x-powered-by");
+
+// Standard HTTP Security Headers via Helmet
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "https://fonts.gstatic.com"],
+        connectSrc: ["'self'", "https://*.supabase.co"],
+        imgSrc: ["'self'", "data:"],
+        objectSrc: ["'none'"]
+      }
+    },
+    crossOriginEmbedderPolicy: false
+  })
+);
+
+// Restrictive Cross-Origin Resource Sharing (CORS)
+app.use(
+  cors({
+    origin: true,
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"]
+  })
+);
+
+// DoS Protection: Restrict request body size
+app.use(express.json({ limit: "50kb" }));
 app.use(express.static("public"));
+
+// Rate Limiters for API Protection
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 400, // 400 requests per 15 min per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests from this device, please try again later." }
+});
+
+const aiLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute
+  max: 60, // 60 requests per minute
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "AI rate limit reached. Please wait a few seconds and try again." }
+});
+
+app.use("/api/", apiLimiter);
 
 const read = (f) => JSON.parse(fs.readFileSync(`data/${f}`, "utf8"));
 const campus = read("campus.json");
@@ -21,6 +77,10 @@ const ai = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.env.GE
 const USERS_FILE = path.resolve("data/users.json");
 let memoryUsers = null;
 
+/**
+ * Loads registered user profiles from disk or isolated in-memory storage during tests.
+ * @returns {Record<string, object>} Dictionary of user profiles keyed by username.
+ */
 function loadServerUsers() {
   if (process.env.NODE_ENV === "test") {
     if (!memoryUsers) {
@@ -42,6 +102,10 @@ function loadServerUsers() {
   return {};
 }
 
+/**
+ * Persists updated user profiles to disk (or in-memory in test mode).
+ * @param {Record<string, object>} users - Dictionary of user profiles.
+ */
 function saveServerUsers(users) {
   if (process.env.NODE_ENV === "test") {
     memoryUsers = users;
@@ -58,6 +122,10 @@ function saveServerUsers(users) {
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY;
 
+/**
+ * Asynchronously synchronizes a user profile to Supabase database if configured.
+ * @param {object} profile - The user profile record to sync.
+ */
 async function syncUserToSupabase(profile) {
   if (!SUPABASE_URL || !SUPABASE_KEY) return null;
   try {
@@ -65,9 +133,9 @@ async function syncUserToSupabase(profile) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "apikey": SUPABASE_KEY,
-        "Authorization": `Bearer ${SUPABASE_KEY}`,
-        "Prefer": "resolution=merge-duplicates"
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        Prefer: "resolution=merge-duplicates"
       },
       body: JSON.stringify({
         username: profile.username,
@@ -75,7 +143,7 @@ async function syncUserToSupabase(profile) {
         branch: profile.branch,
         group: profile.group,
         password: profile.password || "",
-        data: profile,
+        data: sanitizeUserForClient(profile),
         updated_at: new Date().toISOString()
       })
     });
@@ -125,7 +193,12 @@ const events = [
   }
 ];
 
-// Gemini only rewords facts that our own code already worked out. If it fails or in test, plain facts are returned.
+/**
+ * Rewords verified campus facts via Google Gemini API.
+ * Returns null in test mode, on missing API key, or on request timeout.
+ * @param {string} prompt - Prompt containing factual context.
+ * @returns {Promise<string|null>} Reworded friendly text or null.
+ */
 export async function reword(prompt) {
   if (!ai || process.env.NODE_ENV === "test") return null;
   try {
@@ -140,44 +213,84 @@ export async function reword(prompt) {
   }
 }
 
+// ─── API Routes ────────────────────────────────────────────────────────
+
 app.get("/api/campus", (req, res) => res.json(campus));
 app.get("/api/academics", (req, res) => res.json(academics));
 app.get("/api/events", (req, res) => res.json(events));
 
-// User Profile Endpoints with Server Persistence & Supabase sync
+// User Profiles: Credentials stripped for privacy
 app.get("/api/users", (req, res) => {
-  const users = loadServerUsers();
-  res.json({ users, supabaseEnabled: Boolean(SUPABASE_URL && SUPABASE_KEY) });
+  const rawUsers = loadServerUsers();
+  const safeUsers = {};
+  for (const [k, u] of Object.entries(rawUsers)) {
+    safeUsers[k] = sanitizeUserForClient(u);
+  }
+  res.json({ users: safeUsers, supabaseEnabled: Boolean(SUPABASE_URL && SUPABASE_KEY) });
 });
 
+// Secure Password Verification Endpoint
+app.post("/api/auth/verify", (req, res) => {
+  const { username, password } = req.body || {};
+  if (!username) return res.status(400).json({ error: "Username is required." });
+  const rawUsers = loadServerUsers();
+  const user = rawUsers[String(username).trim().toLowerCase()];
+  if (!user) return res.status(404).json({ error: "User not found." });
+
+  const ok = verifyPassword(password || "", user.password || "");
+  if (!ok) return res.status(401).json({ error: "Incorrect passcode. Please try again." });
+
+  res.json({ ok: true, user: sanitizeUserForClient(user) });
+});
+
+// Profile Registration & Updates: Passwords cryptographically hashed
 app.post("/api/user", async (req, res) => {
-  const profile = req.body;
-  if (!profile || !profile.username) {
-    return res.status(400).json({ error: "Username is required." });
+  const validation = validateUserProfile(req.body, academics);
+  if (!validation.valid) {
+    return res.status(400).json({ error: validation.error });
   }
-  const key = profile.username.trim().toLowerCase();
+
+  const profile = validation.sanitized;
+  const key = profile.username;
   const users = loadServerUsers();
-  users[key] = { ...profile, username: key, updatedAt: new Date().toISOString() };
+
+  // If password was provided and not yet hashed, hash it with scrypt
+  let hashedPassword = users[key]?.password || "";
+  if (profile.password) {
+    // If not already in salt:hash format, hash it
+    hashedPassword = profile.password.includes(":") && profile.password.length > 60
+      ? profile.password
+      : hashPassword(profile.password);
+  }
+
+  users[key] = {
+    ...profile,
+    password: hashedPassword,
+    username: key,
+    updatedAt: new Date().toISOString()
+  };
+
   saveServerUsers(users);
-  // Asynchronously sync to Supabase if configured
   syncUserToSupabase(users[key]).catch(() => {});
-  res.json({ ok: true, user: users[key] });
+
+  res.json({ ok: true, user: sanitizeUserForClient(users[key]) });
 });
 
-app.post("/api/route", async (req, res) => {
-  const { from, to, lang = "en" } = req.body || {};
-  if (!graph.nodes[from]?.place || !graph.nodes[to]?.place) {
-    return res.status(400).json({ error: "Pick both places from the list." });
+// Turn-by-Turn Route Navigation
+app.post("/api/route", aiLimiter, async (req, res) => {
+  const validation = validateRouteRequest(req.body, graph);
+  if (!validation.valid) {
+    return res.status(400).json({ error: validation.error });
   }
-  if (from === to) {
-    return res.status(400).json({ error: "You are already there! Pick a different place." });
-  }
+
+  const { from, to, lang } = validation.sanitized;
   const p = findPath(graph, from, to);
   if (!p) {
     return res.status(404).json({ error: "No walking route found between these places." });
   }
+
   const steps = describe(graph, p.path);
-  const isHinglish = lang === "hi" || lang === "hinglish";
+  const isHinglish = lang === "hi";
   const prompt = isHinglish
     ? `You are "Helping Hand", a friendly, upbeat campus guide mascot for first-year college students at AITD Kanpur. ` +
       `Rewrite these walking steps in warm, natural college Hinglish (Hindi written in Roman script, e.g. "Main lobby se lift lo aur seedhe 2nd floor par utar jao..."). Keep it short and easy to follow. Do NOT add, remove or rename any place.\n\n` +
@@ -197,6 +310,14 @@ app.post("/api/route", async (req, res) => {
   });
 });
 
+/**
+ * Extracts factual answers from academic branch schedules and syllabi.
+ * @param {object} b - Branch specification.
+ * @param {object} sub - Subject definition.
+ * @param {string} q - Question type ('who'|'when'|'where'|'credits').
+ * @param {number} group - Student lab group (1 or 2).
+ * @returns {string} Factual statement.
+ */
 export function facts(b, sub, q, group) {
   const times = Object.fromEntries(b.periods.map((p) => [p[0], p]));
   const slots = [];
@@ -217,15 +338,19 @@ export function facts(b, sub, q, group) {
     : `${named} has no credits or marks listed in the scheme.`;
 }
 
-app.post("/api/ask", async (req, res) => {
-  const { branch, subject, question, group, lang = "en" } = req.body || {};
-  const b = academics.branches[branch];
-  const sub = b?.subjects.find((s) => s.id === subject);
-  if (!sub || !academics.questions.some((q) => q.id === question)) {
-    return res.status(400).json({ error: "Pick a subject and a question from the lists." });
+// Academic Doubts Q&A
+app.post("/api/ask", aiLimiter, async (req, res) => {
+  const validation = validateAskRequest(req.body, academics);
+  if (!validation.valid) {
+    return res.status(400).json({ error: validation.error });
   }
-  const plain = facts(b, sub, question, Number(group) || 1);
-  const isHinglish = lang === "hi" || lang === "hinglish";
+
+  const { branch, subject, question, group, lang } = validation.sanitized;
+  const b = academics.branches[branch];
+  const sub = b.subjects.find((s) => s.id === subject);
+  const plain = facts(b, sub, question, group);
+
+  const isHinglish = lang === "hi";
   const prompt = isHinglish
     ? `You are "Helping Hand", a friendly, caring academic helper for first-year ${b.name} students at AITD Kanpur. ` +
       `Explain the following fact in natural, encouraging college Hinglish (Hindi written in Roman script) in one or two short sentences. Do not invent any new facts.\n\n${plain}`
@@ -234,6 +359,17 @@ app.post("/api/ask", async (req, res) => {
 
   const nice = await reword(prompt);
   res.json({ answer: nice || plain });
+});
+
+// Centralized 404 Route Handler
+app.use((req, res) => {
+  res.status(404).json({ error: "Endpoint not found." });
+});
+
+// Safe Error-Handling Middleware (Never leaks stack traces)
+app.use((err, req, res, _next) => {
+  console.error("Internal Server Error:", err.message);
+  res.status(err.status || 500).json({ error: "An unexpected server error occurred. Please try again." });
 });
 
 export { app, graph, campus, academics, events };

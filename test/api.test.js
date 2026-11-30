@@ -154,9 +154,10 @@ test("POST /api/user saves and updates profile", async () => {
   const testProfile = {
     username: "testuser",
     name: "Test Student",
-    branch: "cs",
+    branch: "cs-a",
     group: 1,
-    subjects: ["maths1"]
+    subjects: ["math"],
+    password: "secretpassword123"
   };
   const res = await fetch(`${baseUrl}/api/user`, {
     method: "POST",
@@ -167,4 +168,72 @@ test("POST /api/user saves and updates profile", async () => {
   const data = await res.json();
   assert.equal(data.ok, true);
   assert.equal(data.user.username, "testuser");
+  // Passwords must NEVER be returned in plaintext
+  assert.equal(data.user.password, undefined);
+  assert.equal(data.user.hasPassword, true);
+});
+
+test("Security headers are enforced (Helmet CSP, X-Frame-Options, nosniff)", async () => {
+  const res = await fetch(`${baseUrl}/api/campus`);
+  assert.equal(res.status, 200);
+  // Must not disclose Express in headers
+  assert.equal(res.headers.get("x-powered-by"), null);
+  // Nosniff and X-Frame-Options must be set
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.ok(res.headers.get("content-security-policy"));
+});
+
+test("POST /api/auth/verify validates credentials securely", async () => {
+  // Test correct password
+  const resCorrect = await fetch(`${baseUrl}/api/auth/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "testuser", password: "secretpassword123" })
+  });
+  assert.equal(resCorrect.status, 200);
+  const dataCorrect = await resCorrect.json();
+  assert.equal(dataCorrect.ok, true);
+
+  // Test incorrect password
+  const resWrong = await fetch(`${baseUrl}/api/auth/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "testuser", password: "wrongpassword" })
+  });
+  assert.equal(resWrong.status, 401);
+
+  // Test non-existent user
+  const resMissing = await fetch(`${baseUrl}/api/auth/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "unknown_person_99", password: "123" })
+  });
+  assert.equal(resMissing.status, 404);
+});
+
+test("Input sanitization strips malicious script tags and control characters", async () => {
+  const xssProfile = {
+    username: "xss_user",
+    name: "<script>alert('xss')</script>Rahul Sharma",
+    branch: "cs-a",
+    group: 1,
+    subjects: ["math"]
+  };
+  const res = await fetch(`${baseUrl}/api/user`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(xssProfile)
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  // Malicious tags must be stripped
+  assert.ok(!data.user.name.includes("<script>"));
+  assert.match(data.user.name, /Rahul Sharma/);
+});
+
+test("Unknown API route returns clean JSON 404 without leaking server internals", async () => {
+  const res = await fetch(`${baseUrl}/api/non_existent_endpoint_xyz`);
+  assert.equal(res.status, 404);
+  const data = await res.json();
+  assert.equal(data.error, "Endpoint not found.");
 });

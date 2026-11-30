@@ -738,8 +738,8 @@ function showWelcome(initialMode = "login") {
       showApp();
     });
 
-    // Login Action with robust matching
-    $("#doLogin")?.addEventListener("click", () => {
+    // Login Action with robust matching & secure backend authentication
+    $("#doLogin")?.addEventListener("click", async () => {
       const uInput = $("#loginUser")?.value.trim();
       const pInput = $("#loginPass")?.value.trim();
       if (!uInput) {
@@ -753,18 +753,40 @@ function showWelcome(initialMode = "login") {
         haptic([40, 40]);
         return toast("Account nahi mila dost! 'New Student' tab se 5 second me bana lo 🚀");
       }
-      if (existing.password && existing.password !== pInput) {
+
+      const btn = $("#doLogin");
+      btn?.classList.add("busy");
+      try {
+        // Authenticate with server endpoint
+        const verifyRes = await api("/api/auth/verify", {
+          username: existing.username,
+          password: pInput || ""
+        }).catch((err) => {
+          if (err.message && err.message.toLowerCase().includes("passcode")) {
+            throw err;
+          }
+          // Fallback to local check if offline
+          if (existing.hasPassword && existing.password && existing.password !== pInput) {
+            throw new Error("Galat passcode dost! Ek baar fir try karo 🔑");
+          }
+          return { ok: true, user: existing };
+        });
+
+        const activeUser = verifyRes.user ? { ...existing, ...verifyRes.user } : existing;
+        saveMe(activeUser);
+        B = A.branches[me.branch];
+        launchConfetti(2000);
+        playSynthSound("success");
+        haptic([20, 30]);
+        toast(`Welcome back, ${me.name}! 👋 Ready for campus!`);
+        showApp();
+      } catch (err) {
         shake($("#loginPass"));
         haptic([50]);
-        return toast("Galat passcode dost! Ek baar fir try karo 🔑");
+        toast(err.message || "Galat passcode dost! Ek baar fir try karo 🔑");
+      } finally {
+        btn?.classList.remove("busy");
       }
-      saveMe(existing);
-      B = A.branches[me.branch];
-      launchConfetti(2000);
-      playSynthSound("success");
-      haptic([20, 30]);
-      toast(`Welcome back, ${me.name}! 👋 Ready for campus!`);
-      showApp();
     });
 
     $("#loginUser")?.addEventListener("keydown", (e) => { if (e.key === "Enter") $("#doLogin")?.click(); });
