@@ -8,8 +8,8 @@ import cors from "cors";
 import rateLimit from "express-rate-limit";
 import { GoogleGenAI } from "@google/genai";
 import { buildGraph, findPath, describe, fmtTime, label } from "./lib/graph.js";
-import { hashPassword, verifyPassword, sanitizeUserForClient } from "./lib/auth.js";
-import { validateRouteRequest, validateAskRequest, validateUserProfile } from "./lib/validate.js";
+import { hashPassword, verifyPassword, sanitizeUserForClient, createSessionToken, verifySessionToken } from "./lib/auth.js";
+import { validateRouteRequest, validateAskRequest, validateUserProfile, isSafeKey, sanitizeString } from "./lib/validate.js";
 
 const app = express();
 
@@ -34,19 +34,23 @@ app.use(
   })
 );
 
-// Restrictive Cross-Origin Resource Sharing (CORS) with allowed origin whitelist
-const allowedOrigins = [
+// Restrictive Cross-Origin Resource Sharing (CORS) with exact origin whitelist
+const allowedOrigins = new Set([
   "http://localhost:3000",
-  "http://127.0.0.1:3000"
-];
+  "http://127.0.0.1:3000",
+  ...(process.env.RENDER_EXTERNAL_URL ? [process.env.RENDER_EXTERNAL_URL] : []),
+  ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean) : [])
+]);
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin) || origin.endsWith(".onrender.com")) {
+      if (!origin || allowedOrigins.has(origin)) {
         return callback(null, true);
       }
-      return callback(new Error("CORS origin violation"), false);
+      const corsErr = new Error("CORS origin violation");
+      corsErr.status = 403;
+      return callback(corsErr, false);
     },
     methods: ["GET", "POST", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"]
@@ -74,7 +78,17 @@ const aiLimiter = rateLimit({
   max: 60, // 60 requests per minute
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === "test",
   message: { error: "AI rate limit reached. Please wait a few seconds and try again." }
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30, // 30 auth attempts per 15 min per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === "test",
+  message: { error: "Too many authentication attempts. Please try again later." }
 });
 
 app.use("/api/", apiLimiter);
@@ -169,7 +183,6 @@ async function syncUserToSupabase(profile) {
         name: profile.name,
         branch: profile.branch,
         group: profile.group,
-        password: profile.password || "",
         data: sanitizeUserForClient(profile),
         updated_at: new Date().toISOString()
       })
@@ -257,41 +270,56 @@ app.get("/api/users", (req, res) => {
 });
 
 // Secure Password Verification Endpoint
-app.post("/api/auth/verify", (req, res) => {
+app.post("/api/auth/verify", authLimiter, (req, res) => {
   const { username, password } = req.body || {};
-  if (!username) return res.status(400).json({ error: "Username is required." });
-  const rawUsers = loadServerUsers();
-  const user = rawUsers[String(username).trim().toLowerCase()];
-  if (!user) return res.status(404).json({ error: "User not found." });
+  const key = sanitizeString(username, 30).toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (!isSafeKey(key)) return res.status(400).json({ error: "Username is required." });
 
-  const ok = verifyPassword(password || "", user.password || "");
+  const rawUsers = loadServerUsers();
+  if (!Object.hasOwn(rawUsers, key)) {
+    return res.status(404).json({ error: "User not found." });
+  }
+  const user = rawUsers[key];
+
+  const ok = verifyPassword(typeof password === "string" ? password : "", user.password || "");
   if (!ok) return res.status(401).json({ error: "Incorrect passcode. Please try again." });
 
-  res.json({ ok: true, user: sanitizeUserForClient(user) });
+  res.json({ ok: true, user: sanitizeUserForClient(user), token: createSessionToken(key) });
 });
 
 // Profile Registration & Updates: Passwords cryptographically hashed
-app.post("/api/user", async (req, res) => {
+app.post("/api/user", authLimiter, async (req, res) => {
   const validation = validateUserProfile(req.body, academics);
   if (!validation.valid) {
     return res.status(400).json({ error: validation.error });
   }
 
-  const profile = validation.sanitized;
-  const key = profile.username;
+  const { currentPassword, password: newPassword, ...safeFields } = validation.sanitized;
+  const key = safeFields.username;
   const users = loadServerUsers();
+  const existingUser = Object.hasOwn(users, key) ? users[key] : null;
 
-  // If password was provided and not yet hashed, hash it with scrypt
-  let hashedPassword = users[key]?.password || "";
-  if (profile.password) {
-    // If not already in salt:hash format, hash it
-    hashedPassword = profile.password.includes(":") && profile.password.length > 60
-      ? profile.password
-      : hashPassword(profile.password);
+  // Guard existing password-protected accounts against unauthenticated overwrites
+  if (existingUser && existingUser.password) {
+    const authHeader = req.headers.authorization || "";
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const tokenUser = verifySessionToken(bearer);
+    const hasValidToken = tokenUser === key;
+    const hasValidPassword =
+      verifyPassword(currentPassword || "", existingUser.password) ||
+      verifyPassword(newPassword || "", existingUser.password);
+
+    if (!hasValidToken && !hasValidPassword) {
+      return res.status(401).json({ error: "Authentication required to update this profile." });
+    }
   }
 
+  const hashedPassword = newPassword
+    ? hashPassword(newPassword)
+    : existingUser?.password || "";
+
   users[key] = {
-    ...profile,
+    ...safeFields,
     password: hashedPassword,
     username: key,
     updatedAt: new Date().toISOString()
@@ -300,7 +328,7 @@ app.post("/api/user", async (req, res) => {
   saveServerUsers(users);
   syncUserToSupabase(users[key]).catch(() => {});
 
-  res.json({ ok: true, user: sanitizeUserForClient(users[key]) });
+  res.json({ ok: true, user: sanitizeUserForClient(users[key]), token: createSessionToken(key) });
 });
 
 // Turn-by-Turn Route Navigation
@@ -394,9 +422,18 @@ app.use((req, res) => {
 });
 
 // Safe Error-Handling Middleware (Never leaks stack traces)
-app.use((err, req, res, _next) => {
-  console.error("Internal Server Error:", err.message);
-  res.status(err.status || 500).json({ error: "An unexpected server error occurred. Please try again." });
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err.type === "entity.parse.failed") {
+    return res.status(400).json({ error: "Invalid JSON payload." });
+  }
+  const status = err.status || 500;
+  if (status >= 500) {
+    console.error("Internal Server Error:", err.message);
+  }
+  res.status(status).json({
+    error: status === 403 ? "Forbidden: Origin not allowed." : "An unexpected server error occurred. Please try again."
+  });
 });
 
 export { app, graph, campus, academics, events };

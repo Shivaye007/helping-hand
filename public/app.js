@@ -1,101 +1,35 @@
+import { mascotSVG, MASCOT, ICON } from "./js/mascot.js";
+import { getSoundMuted, toggleSoundMute, playSynthSound, haptic, launchConfetti } from "./js/fx.js";
+
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const root = $("#root");
 
-function mascotSVG(mood = "wave", extra = "") {
-  const baseFace = `
-    <circle cx="84" cy="150" r="8" fill="#14213D"/><circle cx="120" cy="150" r="8" fill="#14213D"/>
-    <circle cx="87" cy="147" r="3" fill="#fff"/><circle cx="123" cy="147" r="3" fill="#fff"/>
-    <path d="M88 168 Q102 186 116 168" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round"/>
-    <circle cx="70" cy="168" r="8" fill="#FF8FA3" opacity=".8"/><circle cx="134" cy="168" r="8" fill="#FF8FA3" opacity=".8"/>
-  `;
-
-  if (mood === "point") {
-    return `<svg class="mascot mascot-point ${extra}" viewBox="-10 -25 220 245" role="img" aria-label="Helping Hand pointing">
-      <path d="M58 14 L42 -4 M88 -5 L88 -22 M118 14 L134 -4" stroke="#14213D" stroke-width="5" stroke-linecap="round"/>
-      <g stroke="#14213D" stroke-width="5" stroke-linejoin="round" fill="#FFC83D">
-        <rect x="98" y="76" width="22" height="52" rx="11"/>
-        <rect x="118" y="82" width="22" height="46" rx="11"/>
-        <rect x="138" y="92" width="20" height="38" rx="10"/>
-        <rect x="76" y="2" width="24" height="128" rx="12"/>
-        <g transform="rotate(-38 42 150)"><rect x="30" y="118" width="24" height="70" rx="12"/></g>
-        <rect x="44" y="100" width="112" height="104" rx="44"/>
-      </g>
-      ${baseFace}
-    </svg>`;
-  }
-
-  if (mood === "think") {
-    return `<svg class="mascot mascot-think ${extra}" viewBox="-10 -30 230 250" role="img" aria-label="Helping Hand thinking">
-      <g stroke="#14213D" stroke-width="4.5" fill="#fff">
-        <circle cx="160" cy="46" r="6"/>
-        <circle cx="174" cy="30" r="10"/>
-        <ellipse cx="186" cy="2" rx="28" ry="18"/>
-      </g>
-      <g stroke="#14213D" stroke-width="5" stroke-linejoin="round" fill="#FFC83D">
-        <rect x="54" y="38" width="22" height="92" rx="11"/><rect x="78" y="22" width="22" height="108" rx="11"/>
-        <rect x="102" y="30" width="22" height="100" rx="11"/><rect x="126" y="56" width="20" height="76" rx="10"/>
-        <g transform="rotate(-40 42 150)"><rect x="30" y="118" width="24" height="70" rx="12"/></g>
-        <rect x="44" y="100" width="112" height="104" rx="44"/>
-      </g>
-      <circle cx="84" cy="146" r="8" fill="#14213D"/><circle cx="120" cy="146" r="8" fill="#14213D"/>
-      <circle cx="87" cy="143" r="3" fill="#fff"/><circle cx="123" cy="143" r="3" fill="#fff"/>
-      <path d="M92 168 Q102 178 112 168" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round"/>
-      <circle cx="70" cy="168" r="8" fill="#FF8FA3" opacity=".8"/><circle cx="134" cy="168" r="8" fill="#FF8FA3" opacity=".8"/>
-    </svg>`;
-  }
-
-  if (mood === "thumbsup") {
-    return `<svg class="mascot mascot-thumbsup ${extra}" viewBox="-15 -25 225 245" role="img" aria-label="Helping Hand thumbs up">
-      <path d="M38 10 L24 -4 M68 -2 L68 -18 M98 12 L112 -2" stroke="#14213D" stroke-width="5" stroke-linecap="round"/>
-      <g stroke="#14213D" stroke-width="5" stroke-linejoin="round" fill="#FFC83D">
-        <rect x="74" y="74" width="24" height="54" rx="12"/>
-        <rect x="96" y="78" width="24" height="50" rx="12"/>
-        <rect x="118" y="84" width="22" height="44" rx="11"/>
-        <rect x="138" y="92" width="20" height="38" rx="10"/>
-        <rect x="56" y="14" width="26" height="110" rx="13"/>
-        <rect x="44" y="100" width="114" height="104" rx="44"/>
-      </g>
-      <circle cx="84" cy="148" r="8" fill="#14213D"/><circle cx="120" cy="148" r="8" fill="#14213D"/>
-      <circle cx="87" cy="145" r="3" fill="#fff"/><circle cx="123" cy="145" r="3" fill="#fff"/>
-      <path d="M85 166 Q102 192 119 166" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round"/>
-      <circle cx="68" cy="166" r="8" fill="#FF8FA3" opacity=".85"/><circle cx="136" cy="166" r="8" fill="#FF8FA3" opacity=".85"/>
-    </svg>`;
-  }
-
-  // Default: Wave
-  return `<svg class="mascot mascot-wave ${extra}" viewBox="-10 -15 225 235" role="img" aria-label="Helping Hand mascot">
-    <path d="M174 38 C186 52 188 70 184 84" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round"/>
-    <path d="M190 28 C206 48 208 72 202 96" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round"/>
-    <g stroke="#14213D" stroke-width="5" stroke-linejoin="round" fill="#FFC83D">
-      <rect x="54" y="38" width="22" height="92" rx="11"/><rect x="78" y="22" width="22" height="108" rx="11"/>
-      <rect x="102" y="30" width="22" height="100" rx="11"/><rect x="126" y="56" width="20" height="76" rx="10"/>
-      <g transform="rotate(-40 42 150)"><rect x="30" y="118" width="24" height="70" rx="12"/></g>
-      <rect x="44" y="100" width="112" height="104" rx="44"/>
-    </g>
-    ${baseFace}
-  </svg>`;
-}
-
-const MASCOT = mascotSVG("wave");
-const ICON = {
-  chev: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`,
-  swap: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4v16M4 16l4 4 4-4M16 20V4M12 8l4-4 4 4"/></svg>`,
-  bell: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
-  bellOn: `<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
-  speak: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`,
-  stop: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`,
-  star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
-  starOn: `<svg viewBox="0 0 24 24" fill="#FFC83D" stroke="#D9A21C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
-};
-
 let C, A, B, N = {}, me = null, EVENTS = [];
 let from = "entr", to = null, floor = "g", route = null, day = "Monday", askSub = null, askQ = null;
 let currentLang = "en"; // "en" | "hi"
 
+const getAuthToken = () => {
+  try {
+    return sessionStorage.getItem("hh_token") || "";
+  } catch {
+    return "";
+  }
+};
+
+const setAuthToken = (token) => {
+  try {
+    if (token) sessionStorage.setItem("hh_token", token);
+    else sessionStorage.removeItem("hh_token");
+  } catch {}
+};
+
 const api = async (url, body) => {
-  const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const token = getAuthToken();
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const r = await fetch(url, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || "Something went wrong. Please try again.");
   return d;
@@ -118,19 +52,30 @@ const saveUsers = (users) => {
 };
 
 const saveMe = (user) => {
-  me = user;
+  const { password: transientPassword, ...safeUser } = user || {};
+  me = safeUser;
   if (!me.interested) me.interested = { classes: [], events: [] };
   if (!me.reminders) me.reminders = [];
   if (!me.attendance) me.attendance = {};
   if (!me.streak) me.streak = 1;
+  if (transientPassword) me.hasPassword = true;
   try {
     localStorage.setItem("hh_me", JSON.stringify(me));
     if (me.username) {
       const users = getUsers();
       users[me.username.toLowerCase()] = me;
       saveUsers(users);
-      // Background sync to server & Supabase
-      api("/api/user", me).catch(() => {});
+      // Background sync to server & Supabase (never persist plaintext password locally)
+      const payload = transientPassword ? { ...me, password: transientPassword } : me;
+      api("/api/user", payload)
+        .then((res) => {
+          if (res?.token) setAuthToken(res.token);
+          if (res?.user) {
+            me = { ...me, hasPassword: Boolean(res.user.hasPassword) };
+            localStorage.setItem("hh_me", JSON.stringify(me));
+          }
+        })
+        .catch(() => {});
     }
   } catch {}
 };
@@ -147,137 +92,13 @@ const loadMe = () => {
   }
 };
 
-// ─── Sound Effects (Web Audio API Synthesizer) ─────────────────────────
-let audioCtx = null;
-let isSoundMuted = localStorage.getItem("hh_sound_muted") === "true";
-
+// ─── Sound Effects Toggle ─────────────────────────────────────────────
 function toggleSound() {
-  isSoundMuted = !isSoundMuted;
-  localStorage.setItem("hh_sound_muted", isSoundMuted);
-  playSynthSound(isSoundMuted ? "click" : "success");
-  toast(isSoundMuted ? "Sound muted 🔇" : "Sound enabled 🔊");
+  const muted = toggleSoundMute();
+  playSynthSound(muted ? "click" : "success");
+  toast(muted ? "Sound muted 🔇" : "Sound enabled 🔊");
   const btn = $("#btnSound");
-  if (btn) btn.innerHTML = isSoundMuted ? "🔇 Muted" : "🔊 Sound";
-}
-
-function playSynthSound(type = "click") {
-  if (isSoundMuted) return;
-  try {
-    const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtor) return;
-    audioCtx = audioCtx || new AudioCtor();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    const now = audioCtx.currentTime;
-
-    if (type === "click") {
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(480, now);
-      osc.frequency.exponentialRampToValueAtTime(720, now + 0.04);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-      osc.start(now);
-      osc.stop(now + 0.04);
-    } else if (type === "success") {
-      [523.25, 659.25, 783.99].forEach((freq, idx) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.07);
-        gain.gain.setValueAtTime(0.12, now + idx * 0.07);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.22);
-        osc.start(now + idx * 0.07);
-        osc.stop(now + idx * 0.07 + 0.22);
-      });
-    } else if (type === "celebrate") {
-      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-        gain.gain.setValueAtTime(0.14, now + idx * 0.08);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.35);
-        osc.start(now + idx * 0.08);
-        osc.stop(now + idx * 0.08 + 0.35);
-      });
-    }
-  } catch (e) {}
-}
-
-// ─── Haptic Feedback ──────────────────────────────────────────────────
-function haptic(pattern = [15]) {
-  try {
-    if (navigator.vibrate) navigator.vibrate(pattern);
-  } catch (e) {}
-}
-
-// ─── Cryptographically Secure PRNG (Fixes SonarQube S2245) ───────────
-function secureRandom() {
-  if (window.crypto && window.crypto.getRandomValues) {
-    const arr = new Uint32Array(1);
-    window.crypto.getRandomValues(arr);
-    return arr[0] / 4294967296;
-  }
-  return 0.5;
-}
-
-// ─── Lightweight Canvas Confetti Engine ───────────────────────────────
-let confettiActive = false;
-function launchConfetti(durationMs = 2400) {
-  const canvas = document.getElementById("confetti-canvas");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-
-  const colors = ["#FFC83D", "#12B5A6", "#FF6B5E", "#7B5CFA", "#FF6EB4", "#38BDF8", "#A3E635"];
-  const particles = Array.from({ length: 65 }, () => ({
-    x: secureRandom() * canvas.width,
-    y: secureRandom() * -canvas.height * 0.3,
-    size: secureRandom() * 8 + 4,
-    color: colors[Math.floor(secureRandom() * colors.length)],
-    speedX: (secureRandom() - 0.5) * 6,
-    speedY: secureRandom() * 4 + 3,
-    rot: secureRandom() * 360,
-    rotSpeed: (secureRandom() - 0.5) * 10
-  }));
-
-  confettiActive = true;
-  const startTime = Date.now();
-
-  function render() {
-    if (!confettiActive) return;
-    const elapsed = Date.now() - startTime;
-    if (elapsed > durationMs) {
-      confettiActive = false;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    for (const p of particles) {
-      p.x += p.speedX;
-      p.y += p.speedY;
-      p.rot += p.rotSpeed;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate((p.rot * Math.PI) / 180);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 1.4);
-      ctx.restore();
-    }
-    requestAnimationFrame(render);
-  }
-  render();
+  if (btn) btn.innerHTML = muted ? "🔇 Muted" : "🔊 Sound";
 }
 
 // ─── Dark Mode Toggle ─────────────────────────────────────────────────
@@ -705,7 +526,7 @@ function showWelcome(initialMode = "login") {
       const uKey = b.dataset.quick;
       const existing = lookupUser(uKey);
       if (existing) {
-        if (!existing.password) {
+        if (!existing.hasPassword) {
           // Instant 1-tap login if no password
           saveMe(existing);
           B = A.branches[me.branch];
@@ -771,16 +592,8 @@ function showWelcome(initialMode = "login") {
         const verifyRes = await api("/api/auth/verify", {
           username: existing.username,
           password: pInput || ""
-        }).catch((err) => {
-          if (err.message && err.message.toLowerCase().includes("passcode")) {
-            throw err;
-          }
-          // Fallback to local check if offline
-          if (existing.hasPassword && existing.password && existing.password !== pInput) {
-            throw new Error("Galat passcode dost! Ek baar fir try karo 🔑");
-          }
-          return { ok: true, user: existing };
         });
+        if (verifyRes.token) setAuthToken(verifyRes.token);
 
         const activeUser = verifyRes.user ? { ...existing, ...verifyRes.user } : existing;
         saveMe(activeUser);
@@ -949,6 +762,7 @@ function showEditProfile() {
 
     $("#doLogout", el).onclick = () => {
       localStorage.removeItem("hh_me");
+      setAuthToken("");
       me = null;
       close();
       toast("Logged out successfully! 👋");
@@ -962,12 +776,11 @@ function showEditProfile() {
       if (!editSubjects.size) return toast("Select at least one subject.");
 
       me.name = newName;
-      me.password = newPass;
       me.branch = editBranch;
       me.group = editGroup;
       me.subjects = [...editSubjects];
       B = A.branches[editBranch];
-      saveMe(me);
+      saveMe(newPass ? { ...me, password: newPass } : me);
       toast("Profile updated! ✨");
       close();
       showApp();
@@ -1133,7 +946,7 @@ function showApp() {
           <div class="header-tools">
             <span class="tool-pill streak-pill" id="pillStreak">🔥 ${me.streak || 1} Day Streak</span>
             <button class="tool-pill" id="btnDark">${isDark ? "☀️ Light" : "🌙 Dark"}</button>
-            <button class="tool-pill" id="btnSound">${isSoundMuted ? "🔇 Muted" : "🔊 Sound"}</button>
+            <button class="tool-pill" id="btnSound">${getSoundMuted() ? "🔇 Muted" : "🔊 Sound"}</button>
             <button class="tool-pill" id="btnPomodoro">⏱️ Focus Timer</button>
           </div>
         </div>

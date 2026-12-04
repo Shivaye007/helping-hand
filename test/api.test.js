@@ -248,6 +248,87 @@ test("CORS allows permitted origins and rejects unauthorized cross-origin reques
   assert.equal(resAllowed.headers.get("access-control-allow-origin"), "http://localhost:3000");
 
   // Helmet Content Security Policy should not allow unsafe-inline scripts
-  const csp = resAllowed.headers.get("content-security-policy") || "";
+  const csp = resAllowed.headers.get("content-security-policy");
   assert.ok(!csp.includes("script-src 'self' 'unsafe-inline'"));
+
+  // Unauthorized external origin must be rejected with 403
+  const resEvil = await fetch(`${baseUrl}/api/campus`, {
+    headers: { Origin: "https://evil-attacker.onrender.com" }
+  });
+  assert.equal(resEvil.status, 403);
+});
+
+test("POST /api/user blocks unauthenticated overwrite of password-protected account", async () => {
+  const resNoAuth = await fetch(`${baseUrl}/api/user`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      username: "testuser",
+      name: "Hijacked Name",
+      branch: "cs-a",
+      group: 1,
+      subjects: ["math"]
+    })
+  });
+  assert.equal(resNoAuth.status, 401);
+
+  // Verify with /api/auth/verify to get Bearer token, then update succeeds
+  const loginRes = await fetch(`${baseUrl}/api/auth/verify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "testuser", password: dynamicTestSecret })
+  });
+  const loginData = await loginRes.json();
+  assert.ok(loginData.token);
+
+  const resWithToken = await fetch(`${baseUrl}/api/user`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${loginData.token}`
+    },
+    body: JSON.stringify({
+      username: "testuser",
+      name: "Test Student Updated",
+      branch: "cs-a",
+      group: 1,
+      subjects: ["math"]
+    })
+  });
+  assert.equal(resWithToken.status, 200);
+  const updated = await resWithToken.json();
+  assert.equal(updated.user.name, "Test Student Updated");
+});
+
+test("POST /api/user strips arbitrary unwhitelisted fields and rejects prototype pollution", async () => {
+  const resInject = await fetch(`${baseUrl}/api/user`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      username: "clean_student",
+      name: "Clean Student",
+      branch: "cs-a",
+      group: 1,
+      subjects: ["math"],
+      isAdmin: true,
+      role: "superuser"
+    })
+  });
+  assert.equal(resInject.status, 200);
+  const data = await resInject.json();
+  assert.equal(data.user.isAdmin, undefined);
+  assert.equal(data.user.role, undefined);
+
+  const resProto = await fetch(`${baseUrl}/api/user`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      username: "constructor",
+      name: "Bad User",
+      branch: "cs-a",
+      group: 1,
+      subjects: ["math"]
+    })
+  });
+  assert.equal(resProto.status, 400);
 });
